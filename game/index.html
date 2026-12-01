@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Beacon — a lighthouse arcade game</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #04061a;
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: monospace, sans-serif;
+  }
+  #wrap {
+    text-align: center;
+  }
+  canvas {
+    display: block;
+    width: 960px;
+    height: 600px;
+    max-width: 96vw;
+    max-height: 92vh;
+    background: #060a24;
+    cursor: crosshair;
+    border: 2px solid #1d2b5e;
+    border-radius: 6px;
+  }
+  #hint {
+    color: #8fa3d9;
+    font-size: 12px;
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="600"></canvas>
+  <div id="hint">EMBER BEACON — mouse aims, hold click or SPACE to fire. Keep the light alive.</div>
+</div>
+<script src="src/config.js"></script>
+<script src="src/input.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/enemies.js"></script>
+<script src="src/beam.js"></script>
+<script src="src/particles.js"></script>
+<script src="src/render.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>
