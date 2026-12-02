@@ -306,14 +306,14 @@ var BeaconGame = (function () {
       score = 1250;
       spawnQueue = BeaconEnemies.spawnWave(3);
       spawnQueue.remaining = 0;
-      for (var i = 0; i < 7; i++) BeaconEnemies.spawnOne(3);
+      for (var i = 0; i < 24; i++) BeaconEnemies.spawnOne(3);
       // Stage the shot: pull the wisps onto a ring near the beam's tip and slow them,
       // so the frame shows a live fight instead of a breach. Re-aim each wisp's
       // velocity at the tower from its new spot, or it would drift past the light.
       var staged = BeaconEnemies.list();
       for (var j = 0; j < staged.length; j++) {
         var a = (j / staged.length) * Math.PI * 2 + 0.4;
-        var r = 360 + (j % 3) * 25;
+        var r = 200 + (j % 6) * 20;
         staged[j].x = BeaconConfig.LIGHTHOUSE_X + Math.cos(a) * r;
         staged[j].y = BeaconConfig.LIGHTHOUSE_Y + Math.sin(a) * r;
         var speed = Math.hypot(staged[j].vx, staged[j].vy) * 0.5;

@@ -77,12 +77,44 @@ var BeaconParticles = (function () {
       }
     }
     ctx.globalAlpha = 1;
+    var placed = [];
     for (var j = 0; j < floats.length; j++) {
       var f = floats[j];
       ctx.globalAlpha = Math.max(0, Math.min(1, f.life));
-      BeaconPixel.drawText(
-        ctx, f.text, Math.round(f.x / 3), Math.round(f.y / 3),
-        1, f.color, 'center'
+      // Outlined yellow/white text, clamped inside the frame: a kill near the
+      // top edge used to clip the +score against the canvas edge.
+      var fx = Math.round(f.x / 3);
+      var fy = Math.round(f.y / 3);
+      var fw = BeaconPixel.textWidth(f.text, 1);
+      if (fx - Math.floor(fw / 2) < 2) fx = 2 + Math.floor(fw / 2);
+      if (fx + Math.ceil(fw / 2) > BeaconPixel.BW - 2) {
+        fx = BeaconPixel.BW - 2 - Math.ceil(fw / 2);
+      }
+      // Keep floats out of the HUD: below the SCORE/CHAIN lines at the top
+      // (glyphs end at y=31) and above the heat-gauge label at the bottom.
+      if (fy < 34) fy = 34;
+      if (fy > 160) fy = 160;
+      // Nudge until clear of every float already placed this frame: up
+      // first, down if the top of the safe band is reached.
+      var guard = 0;
+      var dir = -1;
+      for (var k = 0; k < placed.length && guard < 16; k++) {
+        var q = placed[k];
+        if (Math.abs(fx - q.x) < (fw + q.w) / 2 + 6 && Math.abs(fy - q.y) < 12) {
+          var ny = fy + dir * 12;
+          if (ny < 34 || ny > 160) {
+            dir = -dir;
+            ny = fy + dir * 12;
+            if (ny < 34 || ny > 160) break;
+          }
+          fy = ny;
+          guard++;
+          k = -1;
+        }
+      }
+      placed.push({ x: fx, y: fy, w: fw });
+      BeaconPixel.drawTextOutlined(
+        ctx, f.text, fx, fy, 1, f.color, '#101020', 'center'
       );
     }
     ctx.globalAlpha = 1;

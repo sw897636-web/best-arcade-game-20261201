@@ -139,15 +139,19 @@ var BeaconPixel = (function () {
     dart: {
       core: '#e0fbff',
       rows: [
-        '....O....',
-        '...OBO...',
-        '..OBCBO..',
-        '.OBCCCBO.',
-        'OBCCCCCBO',
-        '.OBCCCBO.',
-        '..OBCBO..',
-        '...OBO...',
-        '....O....'
+        '...O...',
+        '..OBO..',
+        '..OBO..',
+        '.OBCBO.',
+        '.OBCBO.',
+        'OBCCCBO',
+        'OBCCCBO',
+        'OBCCCBO',
+        '.OBCBO.',
+        '.OBCBO.',
+        '..OBO..',
+        '..OBO..',
+        '...O...'
       ]
     },
     bulwark: {
@@ -187,11 +191,13 @@ var BeaconPixel = (function () {
     mote: {
       core: '#fff3b0',
       rows: [
-        '..O..',
-        '.OBO.',
-        'OBCBO',
-        '.OBO.',
-        '..O..'
+        '...O...',
+        '..OBO..',
+        '.OBCBO.',
+        'OBCCCBO',
+        '.OBCBO.',
+        '..OBO..',
+        '...O...'
       ]
     }
   };
@@ -230,6 +236,45 @@ var BeaconPixel = (function () {
         }
       }
     }
+  }
+
+  // Draw a sprite scaled up: each sprite pixel becomes an sx-by-sy block,
+  // centred on (cx, cy) in buffer pixels. Same character map as drawSprite.
+  function drawSpriteScaled(ctx, rows, cx, cy, colors, sx, sy) {
+    var h = rows.length;
+    var w = 0;
+    var i, r, c;
+    for (i = 0; i < h; i++) {
+      if (rows[i].length > w) w = rows[i].length;
+    }
+    var x0 = Math.round(cx - (w * sx) / 2);
+    var y0 = Math.round(cy - (h * sy) / 2);
+    var keys = Object.keys(colors);
+    for (var k = 0; k < keys.length; k++) {
+      var ch = keys[k];
+      ctx.fillStyle = colors[ch];
+      for (r = 0; r < h; r++) {
+        var row = rows[r];
+        for (c = 0; c < row.length; c++) {
+          if (row.charAt(c) === ch) {
+            ctx.fillRect(x0 + c * sx, y0 + r * sy, sx, sy);
+          }
+        }
+      }
+    }
+  }
+
+  // Draw text with a 1-pixel outline: the outline colour in the 8 neighbours,
+  // then the main colour on top. Same coordinates as drawText.
+  function drawTextOutlined(ctx, text, x, y, scale, color, outline, align) {
+    var ox, oy;
+    for (ox = -1; ox <= 1; ox++) {
+      for (oy = -1; oy <= 1; oy++) {
+        if (ox === 0 && oy === 0) continue;
+        drawText(ctx, text, x + ox, y + oy, scale, outline, align);
+      }
+    }
+    drawText(ctx, text, x, y, scale, color, align);
   }
 
   // One pixel.
@@ -349,7 +394,9 @@ var BeaconPixel = (function () {
     LANTERN: LANTERN,
     textWidth: textWidth,
     drawText: drawText,
+    drawTextOutlined: drawTextOutlined,
     drawSprite: drawSprite,
+    drawSpriteScaled: drawSpriteScaled,
     px: px,
     fillCircle: fillCircle,
     fillEllipse: fillEllipse,

@@ -18,21 +18,22 @@ var BeaconRender = (function () {
   function drawBackground(ctx, t) {
     BeaconPixel.drawSky(ctx);
 
-    // Stars, twinkling one pixel at a time.
+    // Stars, twinkling one pixel at a time — kept dim so wisps win the eye.
     ctx.fillStyle = '#ffffff';
-    for (var i = 0; i < 70; i++) {
+    for (var i = 0; i < 55; i++) {
       var sx = Math.round(((i * 137.5) % 960) / 3);
       var sy = Math.round(((i * 89.3) % 330) / 3);
       var tw = 0.4 + 0.6 * Math.abs(Math.sin(t * 0.7 + i));
-      ctx.globalAlpha = tw * 0.8;
+      ctx.globalAlpha = tw * 0.5;
       ctx.fillRect(sx, sy, 1, 1);
     }
     ctx.globalAlpha = 1;
 
-    // The moon, high and out of the way (kept clear of the WAVE text).
-    BeaconPixel.fillCircle(ctx, 288, 30, 9, P.moon);
-    BeaconPixel.fillCircle(ctx, 285, 28, 2, P.moonShade);
-    BeaconPixel.fillCircle(ctx, 291, 33, 1, P.moonShade);
+    // The moon, small and dimmed: it must never outshine the nearest threat.
+    ctx.globalAlpha = 0.6;
+    BeaconPixel.fillCircle(ctx, 288, 30, 7, P.moonShade);
+    BeaconPixel.fillCircle(ctx, 286, 28, 2, P.moonShade);
+    ctx.globalAlpha = 1;
 
     // Slow wave dashes on the sea.
     ctx.fillStyle = P.seaLine;
@@ -122,20 +123,49 @@ var BeaconRender = (function () {
   function drawWisp(ctx, w) {
     // Game coordinates in, buffer pixels out; snap to whole pixels so the
     // sprite never straddles a pixel and stays crisp after the upscale.
+    // Sprites are drawn 2x: at contact-sheet scale the old 1x wisps were
+    // unreadable pale dots lost against the starfield.
     var bx = Math.round(w.x / 3);
     var by = Math.round(w.y / 3);
     var spr = BeaconPixel.WISPS[w.type] || BeaconPixel.WISPS.ember;
     var flash = w.flash > 0;
-    BeaconPixel.drawSprite(ctx, spr.rows, bx, by, {
+    var scale = 2;
+    var halfW = 0;
+    for (var ri = 0; ri < spr.rows.length; ri++) {
+      if (spr.rows[ri].length > halfW) halfW = spr.rows[ri].length;
+    }
+    halfW = Math.round((halfW * scale) / 2);
+
+    // Glow halo so the wisp pops against the starfield and dithered sky.
+    ctx.globalAlpha = flash ? 0.5 : 0.32;
+    BeaconPixel.fillCircle(ctx, bx, by, halfW + 3, w.color);
+    ctx.globalAlpha = 1;
+
+    // Wisps near the red ring pulse a white dashed halo: the threat reads
+    // before it breaches.
+    var dLight = Math.hypot(w.x - BeaconConfig.LIGHTHOUSE_X,
+      w.y - BeaconConfig.LIGHTHOUSE_Y);
+    if (dLight < BeaconConfig.DANGER_RADIUS + 60) {
+      var pulse = Math.round(2 + 2 * Math.sin(Date.now() / 180));
+      BeaconPixel.plotCircle(ctx, bx, by, halfW + 3 + pulse, '#ffffff', 2);
+    }
+
+    BeaconPixel.drawSpriteScaled(ctx, spr.rows, bx, by, {
       O: flash ? '#ffffff' : P.outline,
       B: flash ? '#ffffff' : w.color,
       C: flash ? '#ffffff' : spr.core
-    });
+    }, scale, scale);
+    // White-hot centre block, so every type reads at thumbnail scale.
+    if (!flash) {
+      var cw = w.type === 'bulwark' ? 3 : 2;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(bx - Math.floor(cw / 2), by - Math.floor(cw / 2), cw, cw);
+    }
     // Bulwarks show their remaining armour as lit dots around the sprite.
     if (w.maxHits > 1) {
       var n = 12;
       var lit = Math.round(n * (w.hits / w.maxHits));
-      var rr = Math.round(w.radius / 3) + 3;
+      var rr = halfW + 3;
       for (var i = 0; i < lit; i++) {
         var a = (i / n) * Math.PI * 2 - Math.PI / 2;
         BeaconPixel.px(
@@ -150,10 +180,10 @@ var BeaconRender = (function () {
     var ex = CX - bx;
     var ey = CY - by;
     var d = Math.hypot(ex, ey) || 1;
-    var ox = Math.round((ex / d) * 2);
-    var oy = Math.round((ey / d) * 2);
-    BeaconPixel.px(ctx, bx + ox - 2, by + oy, P.outline);
-    BeaconPixel.px(ctx, bx + ox + 2, by + oy, P.outline);
+    var ox = Math.round((ex / d) * 4);
+    var oy = Math.round((ey / d) * 4);
+    BeaconPixel.px(ctx, bx + ox - 4, by + oy, P.outline);
+    BeaconPixel.px(ctx, bx + ox + 4, by + oy, P.outline);
   }
 
   function drawHud(ctx, state) {
@@ -177,11 +207,12 @@ var BeaconRender = (function () {
       BeaconPixel.drawText(ctx, 'CHAIN x' + state.chain, CX, 24, 1, P.hudChain, 'center');
     }
 
-    // Heat gauge, bottom centre: 22 chunky segments, red when it locks out.
+    // Heat gauge, bottom centre on its own row: 22 chunky segments, red when
+    // it locks out. Label above the bar, controls line well below it.
     var segs = 22;
     var lit = Math.round(segs * Math.min(1, state.heat / 100));
     var gx = 127;
-    var gy = 188;
+    var gy = 177;
     ctx.fillStyle = 'rgba(255,255,255,0.15)';
     ctx.fillRect(gx - 1, gy - 1, 68, 6);
     for (var s = 0; s < segs; s++) {
@@ -194,12 +225,12 @@ var BeaconRender = (function () {
     BeaconPixel.drawText(
       ctx,
       state.overheated ? 'OVERHEATED - WAIT' : 'BEAM HEAT',
-      CX, 179, 1, P.white, 'center'
+      CX, 168, 1, P.white, 'center'
     );
 
     // Controls reminder, bottom-left, shortened so it never meets the gauge.
     BeaconPixel.drawText(
-      ctx, 'MOUSE AIM - HOLD CLICK TO FIRE', 4, 193, 1,
+      ctx, 'MOUSE AIM - HOLD CLICK TO FIRE', 4, 190, 1,
       'rgba(255,255,255,0.55)', 'left'
     );
   }
@@ -217,13 +248,18 @@ var BeaconRender = (function () {
     drawBackground(ctx, t);
     drawIsland(ctx);
     drawLighthouse(ctx);
-    // A couple of idle wisps drifting past so the title already looks alive.
+    // Dark plate behind the bottom text block so the taglines and
+    // instructions read over the sea instead of over the lamp glow.
+    ctx.fillStyle = 'rgba(6,10,36,0.72)';
+    ctx.fillRect(0, 124, BW, 72);
+    // A couple of idle wisps drifting past at the sides, clear of all text,
+    // so the title already looks alive.
     var w1 = {
-      x: 180 + Math.sin(t * 0.4) * 20, y: 180, radius: 13,
+      x: 90 + Math.sin(t * 0.4) * 15, y: 180, radius: 13,
       color: '#ff9a3c', flash: 0, maxHits: 1, hits: 1
     };
     var w2 = {
-      x: 760 + Math.cos(t * 0.3) * 24, y: 420, radius: 9,
+      x: 870 + Math.cos(t * 0.3) * 15, y: 180, radius: 9,
       color: '#7fe7ff', flash: 0, maxHits: 1, hits: 1
     };
     drawWisp(ctx, w1);
@@ -233,9 +269,9 @@ var BeaconRender = (function () {
     if (state.best > 0) {
       BeaconPixel.drawText(ctx, 'BEST SCORE ' + state.best, CX, 48, 1, P.hudScore, 'center');
     }
-    BeaconPixel.drawText(ctx, 'KEEP THE LIGHT ALIVE.', CX, 60, 1, P.white, 'center');
+    BeaconPixel.drawText(ctx, 'KEEP THE LIGHT ALIVE.', CX, 128, 1, P.white, 'center');
     BeaconPixel.drawText(
-      ctx, 'ZAP THE GLOOM BEFORE IT REACHES THE TOWER.', CX, 70, 1, P.white, 'center'
+      ctx, 'ZAP THE GLOOM BEFORE IT REACHES THE TOWER.', CX, 138, 1, P.white, 'center'
     );
     BeaconPixel.drawText(
       ctx, 'MOUSE AIMS THE BEAM - HOLD CLICK OR SPACE TO FIRE', CX, 148, 1,
@@ -251,6 +287,18 @@ var BeaconRender = (function () {
   }
 
   function drawGameOver(ctx, state) {
+    // Hide the HUD footer (heat gauge + controls line) under a solid strip.
+    ctx.fillStyle = '#0a1238';
+    ctx.fillRect(0, 168, BW, 32);
+    // Solid dark plate behind the text so it reads cleanly, never over the
+    // lighthouse tower or the red ring.
+    ctx.fillStyle = '#060a24';
+    ctx.fillRect(8, 44, 304, 118);
+    ctx.fillStyle = '#2a3f8f';
+    ctx.fillRect(8, 44, 304, 1);
+    ctx.fillRect(8, 161, 304, 1);
+    ctx.fillRect(8, 44, 1, 118);
+    ctx.fillRect(311, 44, 1, 118);
     BeaconPixel.drawText(ctx, 'THE LIGHT WENT OUT', CX, 52, 2, P.hudScore, 'center');
     BeaconPixel.drawText(ctx, 'FINAL SCORE  ' + state.score, CX, 80, 1, P.white, 'center');
     BeaconPixel.drawText(
