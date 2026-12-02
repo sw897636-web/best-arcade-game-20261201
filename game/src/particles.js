@@ -59,31 +59,31 @@ var BeaconParticles = (function () {
   }
 
   function draw(ctx) {
+    // Burst particles are chunky 1-2 px squares; the shockwave ring is a
+    // dashed pixel circle. Game coordinates in, buffer pixels out.
     for (var i = 0; i < particles.length; i++) {
       var p = particles[i];
       var alpha = Math.max(0, p.life / p.maxLife);
       ctx.globalAlpha = alpha;
       if (p.ring) {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.stroke();
+        BeaconPixel.plotCircle(
+          ctx, Math.round(p.x / 3), Math.round(p.y / 3),
+          Math.max(1, Math.round(p.size / 3)), p.color, 3
+        );
       } else {
+        var s = p.size >= 4 ? 2 : 1;
         ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(Math.round(p.x / 3), Math.round(p.y / 3), s, s);
       }
     }
     ctx.globalAlpha = 1;
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 16px monospace';
     for (var j = 0; j < floats.length; j++) {
       var f = floats[j];
       ctx.globalAlpha = Math.max(0, Math.min(1, f.life));
-      ctx.fillStyle = f.color;
-      ctx.fillText(f.text, f.x, f.y);
+      BeaconPixel.drawText(
+        ctx, f.text, Math.round(f.x / 3), Math.round(f.y / 3),
+        1, f.color, 'center'
+      );
     }
     ctx.globalAlpha = 1;
   }

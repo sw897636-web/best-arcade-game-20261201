@@ -7,6 +7,11 @@
 var BeaconGame = (function () {
   var canvas;
   var ctx;
+  // Pixel-art pipeline: the game is painted into a 320x200 buffer and then
+  // upscaled 4x onto the visible canvas with smoothing off, so every pixel
+  // lands as a chunky 4x4 block. Logic still runs in 960x600 coordinates.
+  var off;
+  var offCtx;
   var state = 'title';
   var time = 0;
   var lastTs = 0;
@@ -226,26 +231,28 @@ var BeaconGame = (function () {
   }
 
   function render() {
-    ctx.clearRect(0, 0, BeaconConfig.WIDTH, BeaconConfig.HEIGHT);
-    BeaconRender.drawBackground(ctx, time);
-    BeaconRender.drawIsland(ctx);
-    BeaconRender.drawBeam(ctx, {
+    offCtx.setTransform(1, 0, 0, 1, 0, 0);
+    offCtx.clearRect(0, 0, BeaconPixel.BW, BeaconPixel.BH);
+    BeaconRender.drawBackground(offCtx, time);
+    BeaconRender.drawIsland(offCtx);
+    BeaconRender.drawBeam(offCtx, {
       beamFiring: BeaconBeam.isFiring(),
       beamAngle: BeaconBeam.getAngle()
     });
     var list = BeaconEnemies.list();
     for (var i = 0; i < list.length; i++) {
-      BeaconRender.drawWisp(ctx, list[i]);
+      BeaconRender.drawWisp(offCtx, list[i]);
     }
-    BeaconRender.drawLighthouse(ctx);
-    BeaconParticles.draw(ctx);
+    BeaconRender.drawLighthouse(offCtx);
+    BeaconParticles.draw(offCtx);
 
     if (state === 'title') {
-      BeaconRender.drawTitle(ctx, { best: best }, time);
+      BeaconRender.drawTitle(offCtx, { best: best }, time);
+      blit();
       return;
     }
 
-    BeaconRender.drawHud(ctx, {
+    BeaconRender.drawHud(offCtx, {
       score: score,
       lives: lives,
       wave: wave,
@@ -255,24 +262,31 @@ var BeaconGame = (function () {
     });
 
     if (bannerTimer > 0 && banner) {
-      BeaconRender.drawBanner(ctx, banner, null);
+      BeaconRender.drawBanner(offCtx, banner, null);
     }
 
     if (breachFlash > 0) {
-      ctx.fillStyle = 'rgba(255,40,40,' + (breachFlash * 0.5).toFixed(2) + ')';
-      ctx.fillRect(0, 0, BeaconConfig.WIDTH, BeaconConfig.HEIGHT);
+      offCtx.fillStyle = 'rgba(255,40,40,' + (breachFlash * 0.5).toFixed(2) + ')';
+      offCtx.fillRect(0, 0, BeaconPixel.BW, BeaconPixel.BH);
     }
 
     if (state === 'gameover') {
-      ctx.fillStyle = 'rgba(4,6,20,0.55)';
-      ctx.fillRect(0, 0, BeaconConfig.WIDTH, BeaconConfig.HEIGHT);
-      BeaconRender.drawGameOver(ctx, {
+      offCtx.fillStyle = 'rgba(4,6,20,0.55)';
+      offCtx.fillRect(0, 0, BeaconPixel.BW, BeaconPixel.BH);
+      BeaconRender.drawGameOver(offCtx, {
         score: score,
         wave: wave,
         kills: kills,
         best: best
       });
     }
+    blit();
+  }
+
+  // Copy the low-resolution buffer onto the visible canvas, 4x, no smoothing.
+  function blit() {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(off, 0, 0, 1280, 800);
   }
 
   function frame(ts) {
@@ -325,6 +339,10 @@ var BeaconGame = (function () {
   function init() {
     canvas = document.getElementById('game');
     ctx = canvas.getContext('2d');
+    off = document.createElement('canvas');
+    off.width = BeaconPixel.BW;
+    off.height = BeaconPixel.BH;
+    offCtx = off.getContext('2d');
     loadBest();
     BeaconInput.attach(canvas);
     setupShotMode();

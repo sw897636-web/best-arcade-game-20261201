@@ -1,237 +1,215 @@
-// Ember Beacon — all canvas drawing. One job: paint the game. The night sea, the rocky
-// island, the lighthouse and its sweeping beam, the wisps, and the arcade HUD: score at
-// the top, lives in a corner, the wave number, and the heat gauge.
+// Ember Beacon — all canvas drawing, pixel-art edition. One job: paint the game.
+// Every draw call here works in the low-resolution buffer (320x200, one buffer
+// pixel per game pixel after the 4x upscale). Sprites are hand-drawn pixel maps,
+// text is a 5x7 bitmap font, the sky is a Bayer-dithered gradient, and the beam
+// is a chunky dithered bar. The game logic still lives in 960x600 coordinates;
+// this file is the only place that converts (divide by 3, snap to whole pixels).
 'use strict';
 
 var BeaconRender = (function () {
-  var W = BeaconConfig.WIDTH;
-  var H = BeaconConfig.HEIGHT;
-  var CX = BeaconConfig.LIGHTHOUSE_X;
-  var CY = BeaconConfig.LIGHTHOUSE_Y;
+  var P = BeaconPixel.PALETTE;
+  var BW = BeaconPixel.BW;
+  var BH = BeaconPixel.BH;
+  var CX = 160;
+  var CY = 100;
+  var LAMP_X = 160;
+  var LAMP_Y = 76;
 
   function drawBackground(ctx, t) {
-    // Deep night sea with a slow vertical gradient.
-    var g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#060a24');
-    g.addColorStop(0.6, '#0a1238');
-    g.addColorStop(1, '#0d1a4a');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
+    BeaconPixel.drawSky(ctx);
 
-    // Stars.
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    // Stars, twinkling one pixel at a time.
+    ctx.fillStyle = '#ffffff';
     for (var i = 0; i < 70; i++) {
-      var sx = (i * 137.5) % W;
-      var sy = (i * 89.3) % (H * 0.55);
+      var sx = Math.round(((i * 137.5) % 960) / 3);
+      var sy = Math.round(((i * 89.3) % 330) / 3);
       var tw = 0.4 + 0.6 * Math.abs(Math.sin(t * 0.7 + i));
       ctx.globalAlpha = tw * 0.8;
-      ctx.fillRect(sx, sy, 2, 2);
+      ctx.fillRect(sx, sy, 1, 1);
     }
     ctx.globalAlpha = 1;
 
-    // The moon, high and out of the way.
-    ctx.fillStyle = '#f4f1de';
-    ctx.beginPath();
-    ctx.arc(860, 70, 26, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#d9d4b8';
-    ctx.beginPath();
-    ctx.arc(852, 64, 6, 0, Math.PI * 2);
-    ctx.arc(868, 78, 4, 0, Math.PI * 2);
-    ctx.fill();
+    // The moon, high and out of the way (kept clear of the WAVE text).
+    BeaconPixel.fillCircle(ctx, 288, 30, 9, P.moon);
+    BeaconPixel.fillCircle(ctx, 285, 28, 2, P.moonShade);
+    BeaconPixel.fillCircle(ctx, 291, 33, 1, P.moonShade);
 
-    // Slow wave lines on the sea.
-    ctx.strokeStyle = 'rgba(90,140,255,0.18)';
-    ctx.lineWidth = 2;
+    // Slow wave dashes on the sea.
+    ctx.fillStyle = P.seaLine;
+    ctx.globalAlpha = 0.5;
     for (var r = 0; r < 4; r++) {
-      ctx.beginPath();
-      var baseY = 430 + r * 42;
-      for (var x = 0; x <= W; x += 16) {
-        var y = baseY + Math.sin(x * 0.02 + t * 0.9 + r * 1.7) * 5;
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      var baseY = 143 + r * 14;
+      for (var bx = 0; bx < BW; bx += 3) {
+        var y = baseY + Math.round(Math.sin(bx * 0.06 + t * 0.9 + r * 1.7) * 2);
+        ctx.fillRect(bx, y, 2, 1);
       }
-      ctx.stroke();
     }
+    ctx.globalAlpha = 1;
   }
 
   function drawIsland(ctx) {
-    // Rocky island under the lighthouse.
-    ctx.fillStyle = '#1d2438';
-    ctx.beginPath();
-    ctx.ellipse(CX, CY + 26, 120, 46, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#2a3350';
-    ctx.beginPath();
-    ctx.ellipse(CX, CY + 18, 96, 34, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // Rocky island under the lighthouse, two chunky layers.
+    BeaconPixel.fillEllipse(ctx, CX, 109, 40, 15, P.islandDark);
+    BeaconPixel.fillEllipse(ctx, CX, 106, 32, 11, P.islandLight);
+    BeaconPixel.px(ctx, 140, 98, P.islandTop);
+    BeaconPixel.px(ctx, 141, 97, P.islandTop);
+    BeaconPixel.px(ctx, 180, 98, P.islandTop);
+    BeaconPixel.px(ctx, 179, 97, P.islandTop);
     // The danger ring: the line a wisp must not cross. Dashed so it reads as a boundary.
-    ctx.strokeStyle = 'rgba(255,90,90,0.55)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([8, 8]);
-    ctx.beginPath();
-    ctx.arc(CX, CY, BeaconConfig.DANGER_RADIUS, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    BeaconPixel.plotCircle(ctx, CX, CY, 50, P.ring, 4);
   }
 
   function drawLighthouse(ctx) {
-    // Tower: striped, with a glowing lamp room on top.
-    ctx.fillStyle = '#e8e3d3';
-    ctx.fillRect(CX - 13, CY - 66, 26, 66);
-    ctx.fillStyle = '#d84a4a';
-    ctx.fillRect(CX - 13, CY - 52, 26, 12);
-    ctx.fillRect(CX - 13, CY - 26, 26, 12);
-    ctx.fillStyle = '#2a3350';
-    ctx.fillRect(CX - 16, CY - 78, 32, 12);
-    ctx.fillStyle = '#ffd166';
-    ctx.beginPath();
-    ctx.arc(CX, CY - 72, 9, 0, Math.PI * 2);
-    ctx.fill();
-    // Warm glow around the lamp.
-    var glow = ctx.createRadialGradient(CX, CY - 72, 4, CX, CY - 72, 60);
-    glow.addColorStop(0, 'rgba(255,209,102,0.55)');
-    glow.addColorStop(1, 'rgba(255,209,102,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(CX, CY - 72, 60, 0, Math.PI * 2);
-    ctx.fill();
-    // Roof cap.
-    ctx.fillStyle = '#2a3350';
-    ctx.beginPath();
-    ctx.moveTo(CX - 18, CY - 78);
-    ctx.lineTo(CX, CY - 94);
-    ctx.lineTo(CX + 18, CY - 78);
-    ctx.closePath();
-    ctx.fill();
+    // Dithered warm glow behind the lamp, wide then tight.
+    ctx.fillStyle = BeaconPixel.ditherPattern(P.lamp);
+    for (var dy = -13; dy <= 13; dy++) {
+      var dx = Math.floor(Math.sqrt(13 * 13 - dy * dy));
+      ctx.fillRect(LAMP_X - dx, LAMP_Y + dy, dx * 2 + 1, 1);
+    }
+    ctx.fillStyle = BeaconPixel.ditherPattern(P.lampHot);
+    for (var dy2 = -6; dy2 <= 6; dy2++) {
+      var dx2 = Math.floor(Math.sqrt(6 * 6 - dy2 * dy2));
+      ctx.fillRect(LAMP_X - dx2, LAMP_Y + dy2, dx2 * 2 + 1, 1);
+    }
+    // Tower: striped, dark outline, slightly narrower at the top.
+    for (var y = 79; y <= 99; y++) {
+      var x0 = y <= 81 ? 157 : 156;
+      var w = y <= 81 ? 7 : 9;
+      var stripe = (y >= 83 && y <= 86) || (y >= 92 && y <= 95);
+      for (var x = x0; x < x0 + w; x++) {
+        if (x === x0 || x === x0 + w - 1) ctx.fillStyle = P.towerDark;
+        else if (stripe) ctx.fillStyle = P.towerRed;
+        else ctx.fillStyle = P.towerCream;
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+    // Lamp room: dark frame, hot lamp inside.
+    ctx.fillStyle = P.towerDark;
+    ctx.fillRect(154, 74, 13, 1);
+    ctx.fillRect(154, 78, 13, 1);
+    ctx.fillRect(154, 75, 1, 3);
+    ctx.fillRect(166, 75, 1, 3);
+    ctx.fillStyle = P.lamp;
+    ctx.fillRect(155, 75, 11, 3);
+    ctx.fillStyle = P.lampHot;
+    ctx.fillRect(158, 75, 5, 3);
+    // Roof cap, stepped like stacked pixels.
+    ctx.fillStyle = P.towerDark;
+    ctx.fillRect(154, 73, 13, 1);
+    ctx.fillRect(155, 72, 11, 1);
+    ctx.fillRect(156, 71, 9, 1);
+    ctx.fillRect(157, 70, 7, 1);
+    ctx.fillRect(159, 69, 3, 1);
   }
 
   function drawBeam(ctx, state) {
     if (!state.beamFiring) return;
     var angle = state.beamAngle;
-    var baseY = CY - BeaconConfig.LAMP_DY;
-    var tipX = CX + Math.cos(angle) * BeaconConfig.BEAM_LENGTH;
-    var tipY = baseY + Math.sin(angle) * BeaconConfig.BEAM_LENGTH;
-    // Wide soft halo, then the bright core.
-    ctx.strokeStyle = 'rgba(255,209,102,0.25)';
-    ctx.lineWidth = BeaconConfig.BEAM_WIDTH * 2.4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(CX, baseY);
-    ctx.lineTo(tipX, tipY);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,230,150,0.95)';
-    ctx.lineWidth = BeaconConfig.BEAM_WIDTH;
-    ctx.beginPath();
-    ctx.moveTo(CX, baseY);
-    ctx.lineTo(tipX, tipY);
-    ctx.stroke();
+    var len = Math.round(BeaconConfig.BEAM_LENGTH / 3);
+    ctx.save();
+    ctx.translate(LAMP_X, LAMP_Y);
+    ctx.rotate(angle);
+    // Wide dithered halo, bright chunky core, white-hot centre line.
+    ctx.fillStyle = BeaconPixel.ditherPattern(P.beamHalo);
+    ctx.fillRect(0, -5, len, 11);
+    ctx.fillStyle = P.beamCore;
+    ctx.fillRect(0, -2, len, 5);
+    ctx.fillStyle = P.lampHot;
+    ctx.fillRect(0, -1, len, 2);
+    ctx.restore();
   }
 
   function drawWisp(ctx, w) {
-    // Body: a glowing blob with a darker core and two eyes that face the light.
-    ctx.globalAlpha = 0.25;
-    ctx.fillStyle = w.color;
-    ctx.beginPath();
-    ctx.arc(w.x, w.y, w.radius + 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = w.flash > 0 ? '#ffffff' : w.color;
-    ctx.beginPath();
-    ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
-    ctx.fill();
-    // Bulwarks show their remaining armour as an outer ring.
+    // Game coordinates in, buffer pixels out; snap to whole pixels so the
+    // sprite never straddles a pixel and stays crisp after the upscale.
+    var bx = Math.round(w.x / 3);
+    var by = Math.round(w.y / 3);
+    var spr = BeaconPixel.WISPS[w.type] || BeaconPixel.WISPS.ember;
+    var flash = w.flash > 0;
+    BeaconPixel.drawSprite(ctx, spr.rows, bx, by, {
+      O: flash ? '#ffffff' : P.outline,
+      B: flash ? '#ffffff' : w.color,
+      C: flash ? '#ffffff' : spr.core
+    });
+    // Bulwarks show their remaining armour as lit dots around the sprite.
     if (w.maxHits > 1) {
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(w.x, w.y, w.radius + 4, 0, Math.PI * 2 * (w.hits / w.maxHits));
-      ctx.stroke();
+      var n = 12;
+      var lit = Math.round(n * (w.hits / w.maxHits));
+      var rr = Math.round(w.radius / 3) + 3;
+      for (var i = 0; i < lit; i++) {
+        var a = (i / n) * Math.PI * 2 - Math.PI / 2;
+        BeaconPixel.px(
+          ctx,
+          Math.round(bx + Math.cos(a) * rr),
+          Math.round(by + Math.sin(a) * rr),
+          '#ffffff'
+        );
+      }
     }
     // Eyes, looking toward the lighthouse.
-    var ex = (CX - w.x) / Math.hypot(CX - w.x, CY - w.y);
-    var ey = (CY - w.y) / Math.hypot(CX - w.x, CY - w.y);
-    ctx.fillStyle = '#101020';
-    ctx.beginPath();
-    ctx.arc(w.x + ex * 4 - 4, w.y + ey * 4 - 2, 2.5, 0, Math.PI * 2);
-    ctx.arc(w.x + ex * 4 + 4, w.y + ey * 4 - 2, 2.5, 0, Math.PI * 2);
-    ctx.fill();
+    var ex = CX - bx;
+    var ey = CY - by;
+    var d = Math.hypot(ex, ey) || 1;
+    var ox = Math.round((ex / d) * 2);
+    var oy = Math.round((ey / d) * 2);
+    BeaconPixel.px(ctx, bx + ox - 2, by + oy, P.outline);
+    BeaconPixel.px(ctx, bx + ox + 2, by + oy, P.outline);
   }
 
   function drawHud(ctx, state) {
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-
     // Score, dead centre at the top.
-    ctx.fillStyle = '#ffd166';
-    ctx.font = 'bold 30px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('SCORE ' + state.score, W / 2, 38);
+    BeaconPixel.drawText(ctx, 'SCORE ' + state.score, CX, 6, 2, P.hudScore, 'center');
 
-    // Lives: little lanterns in the top-left corner.
-    ctx.textAlign = 'left';
-    ctx.font = 'bold 16px monospace';
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('LIVES', 16, 30);
+    // Lives: little pixel lanterns in the top-left corner.
+    BeaconPixel.drawText(ctx, 'LIVES', 5, 8, 1, P.white, 'left');
     for (var i = 0; i < state.lives; i++) {
-      var lx = 82 + i * 26;
-      ctx.fillStyle = '#ffd166';
-      ctx.beginPath();
-      ctx.arc(lx, 24, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#2a3350';
-      ctx.fillRect(lx - 3, 14, 6, 4);
+      BeaconPixel.drawSprite(ctx, BeaconPixel.LANTERN, 42 + i * 10, 12, {
+        O: P.towerDark,
+        C: P.lamp
+      });
     }
 
     // Wave number, top-right corner.
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#7fe7ff';
-    ctx.font = 'bold 20px monospace';
-    ctx.fillText('WAVE ' + state.wave, W - 16, 32);
+    BeaconPixel.drawText(ctx, 'WAVE ' + state.wave, BW - 5, 8, 1, P.hudWave, 'right');
 
     // Chain multiplier, under the score when it is live.
     if (state.chain > 1) {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#ff9a3c';
-      ctx.font = 'bold 18px monospace';
-      ctx.fillText('CHAIN x' + state.chain, W / 2, 62);
+      BeaconPixel.drawText(ctx, 'CHAIN x' + state.chain, CX, 24, 1, P.hudChain, 'center');
     }
 
-    // Heat gauge, bottom centre: firing fills it, red when it is about to lock out.
-    var gw = 220;
-    var gx = (W - gw) / 2;
-    var gy = H - 26;
+    // Heat gauge, bottom centre: 22 chunky segments, red when it locks out.
+    var segs = 22;
+    var lit = Math.round(segs * Math.min(1, state.heat / 100));
+    var gx = 127;
+    var gy = 188;
     ctx.fillStyle = 'rgba(255,255,255,0.15)';
-    ctx.fillRect(gx, gy, gw, 12);
-    var heatFrac = state.heat / 100;
-    ctx.fillStyle = state.overheated ? '#ff4040' : (heatFrac > 0.75 ? '#ff9a3c' : '#ffd166');
-    ctx.fillRect(gx, gy, gw * heatFrac, 12);
-    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(gx, gy, gw, 12);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '12px monospace';
-    ctx.fillText(state.overheated ? 'OVERHEATED — WAIT' : 'BEAM HEAT', W / 2, gy - 6);
+    ctx.fillRect(gx - 1, gy - 1, 68, 6);
+    for (var s = 0; s < segs; s++) {
+      if (s < lit) {
+        ctx.fillStyle = state.overheated ? '#ff4040'
+          : (state.heat > 75 ? '#ff9a3c' : '#ffd166');
+        ctx.fillRect(gx + s * 3, gy, 2, 4);
+      }
+    }
+    BeaconPixel.drawText(
+      ctx,
+      state.overheated ? 'OVERHEATED - WAIT' : 'BEAM HEAT',
+      CX, 179, 1, P.white, 'center'
+    );
 
-    // Controls reminder, bottom-left, small.
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.font = '12px monospace';
-    ctx.fillText('MOUSE aim + hold to fire   SPACE fire   M mute', 12, H - 12);
+    // Controls reminder, bottom-left, shortened so it never meets the gauge.
+    BeaconPixel.drawText(
+      ctx, 'MOUSE AIM - HOLD CLICK TO FIRE', 4, 193, 1,
+      'rgba(255,255,255,0.55)', 'left'
+    );
   }
 
   function drawBanner(ctx, text, subtext) {
-    ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(6,10,36,0.72)';
-    ctx.fillRect(0, H / 2 - 74, W, 148);
-    ctx.fillStyle = '#ffd166';
-    ctx.font = 'bold 44px monospace';
-    ctx.fillText(text, W / 2, H / 2 - 8);
+    ctx.fillRect(0, 78, BW, 44);
+    BeaconPixel.drawText(ctx, text, CX, 86, 2, P.hudScore, 'center');
     if (subtext) {
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '18px monospace';
-      ctx.fillText(subtext, W / 2, H / 2 + 30);
+      BeaconPixel.drawText(ctx, subtext, CX, 106, 1, P.white, 'center');
     }
   }
 
@@ -240,61 +218,57 @@ var BeaconRender = (function () {
     drawIsland(ctx);
     drawLighthouse(ctx);
     // A couple of idle wisps drifting past so the title already looks alive.
-    ctx.globalAlpha = 0.8;
-    var w1 = { x: 180 + Math.sin(t * 0.4) * 20, y: 180, radius: 13, color: '#ff9a3c', flash: 0, maxHits: 1, hits: 1 };
-    var w2 = { x: 760 + Math.cos(t * 0.3) * 24, y: 420, radius: 9, color: '#7fe7ff', flash: 0, maxHits: 1, hits: 1 };
+    var w1 = {
+      x: 180 + Math.sin(t * 0.4) * 20, y: 180, radius: 13,
+      color: '#ff9a3c', flash: 0, maxHits: 1, hits: 1
+    };
+    var w2 = {
+      x: 760 + Math.cos(t * 0.3) * 24, y: 420, radius: 9,
+      color: '#7fe7ff', flash: 0, maxHits: 1, hits: 1
+    };
     drawWisp(ctx, w1);
     drawWisp(ctx, w2);
-    ctx.globalAlpha = 1;
 
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffd166';
-    ctx.font = 'bold 64px monospace';
-    ctx.fillText('EMBER BEACON', W / 2, 130);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '20px monospace';
-    ctx.fillText('Keep the light alive. Zap the gloom before it reaches the tower.', W / 2, 168);
-    ctx.fillStyle = '#7fe7ff';
-    ctx.font = '16px monospace';
-    ctx.fillText('MOUSE aims the beam — hold CLICK or SPACE to fire', W / 2, 470);
-    ctx.fillText('Kills near the tower pay double. Chain kills to multiply.', W / 2, 494);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 22px monospace';
-    if (Math.floor(t * 2) % 2 === 0) {
-      ctx.fillText('— CLICK OR PRESS ENTER TO START —', W / 2, 540);
-    }
+    BeaconPixel.drawText(ctx, 'EMBER BEACON', CX, 22, 3, P.hudScore, 'center');
     if (state.best > 0) {
-      ctx.fillStyle = '#ffd166';
-      ctx.font = '16px monospace';
-      ctx.fillText('BEST SCORE ' + state.best, W / 2, 200);
+      BeaconPixel.drawText(ctx, 'BEST SCORE ' + state.best, CX, 48, 1, P.hudScore, 'center');
+    }
+    BeaconPixel.drawText(ctx, 'KEEP THE LIGHT ALIVE.', CX, 60, 1, P.white, 'center');
+    BeaconPixel.drawText(
+      ctx, 'ZAP THE GLOOM BEFORE IT REACHES THE TOWER.', CX, 70, 1, P.white, 'center'
+    );
+    BeaconPixel.drawText(
+      ctx, 'MOUSE AIMS THE BEAM - HOLD CLICK OR SPACE TO FIRE', CX, 148, 1,
+      P.hudWave, 'center'
+    );
+    BeaconPixel.drawText(
+      ctx, 'KILLS NEAR THE TOWER PAY DOUBLE.', CX, 158, 1, P.hudWave, 'center'
+    );
+    BeaconPixel.drawText(ctx, 'CHAIN KILLS TO MULTIPLY.', CX, 168, 1, P.hudWave, 'center');
+    if (Math.floor(t * 2) % 2 === 0) {
+      BeaconPixel.drawText(ctx, 'CLICK OR PRESS ENTER TO START', CX, 184, 1, P.white, 'center');
     }
   }
 
   function drawGameOver(ctx, state) {
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffd166';
-    ctx.font = 'bold 52px monospace';
-    ctx.fillText('THE LIGHT WENT OUT', W / 2, 180);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '24px monospace';
-    ctx.fillText('FINAL SCORE  ' + state.score, W / 2, 240);
-    ctx.fillText('WAVES SURVIVED  ' + (state.wave - 1), W / 2, 276);
-    ctx.fillText('WISPS ZAPPED  ' + state.kills, W / 2, 312);
+    BeaconPixel.drawText(ctx, 'THE LIGHT WENT OUT', CX, 52, 2, P.hudScore, 'center');
+    BeaconPixel.drawText(ctx, 'FINAL SCORE  ' + state.score, CX, 80, 1, P.white, 'center');
+    BeaconPixel.drawText(
+      ctx, 'WAVES SURVIVED  ' + (state.wave - 1), CX, 92, 1, P.white, 'center'
+    );
+    BeaconPixel.drawText(ctx, 'WISPS ZAPPED  ' + state.kills, CX, 104, 1, P.white, 'center');
     if (state.score >= state.best && state.score > 0) {
-      ctx.fillStyle = '#ff9a3c';
-      ctx.font = 'bold 22px monospace';
-      ctx.fillText('NEW BEST!', W / 2, 352);
+      BeaconPixel.drawText(ctx, 'NEW BEST!', CX, 120, 2, P.hudChain, 'center');
     } else {
-      ctx.fillStyle = '#ffd166';
-      ctx.font = '18px monospace';
-      ctx.fillText('BEST  ' + state.best, W / 2, 352);
+      BeaconPixel.drawText(ctx, 'BEST  ' + state.best, CX, 122, 1, P.hudScore, 'center');
     }
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 20px monospace';
-    ctx.fillText('Press R to play again — instantly', W / 2, 420);
-    ctx.fillStyle = 'rgba(255,255,255,0.6)';
-    ctx.font = '15px monospace';
-    ctx.fillText('The gloom always comes back. So does the keeper.', W / 2, 452);
+    BeaconPixel.drawText(
+      ctx, 'PRESS R TO PLAY AGAIN - INSTANTLY', CX, 140, 1, P.white, 'center'
+    );
+    BeaconPixel.drawText(
+      ctx, 'THE GLOOM ALWAYS COMES BACK. SO DOES THE KEEPER.', CX, 152, 1,
+      'rgba(255,255,255,0.6)', 'center'
+    );
   }
 
   return {

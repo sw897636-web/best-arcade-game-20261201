@@ -14,7 +14,7 @@
   }
   body {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
     font-family: monospace, sans-serif;
   }
@@ -23,14 +23,15 @@
   }
   canvas {
     display: block;
-    width: 960px;
-    height: 600px;
-    max-width: 96vw;
-    max-height: 92vh;
+    width: 1280px;
+    height: 800px;
+    max-width: 100vw;
+    max-height: 100vh;
     background: #060a24;
     cursor: crosshair;
-    border: 2px solid #1d2b5e;
+    border: none;
     border-radius: 6px;
+    image-rendering: pixelated;
   }
   #hint {
     color: #8fa3d9;
@@ -41,7 +42,7 @@
 </head>
 <body>
 <div id="wrap">
-  <canvas id="game" width="960" height="600"></canvas>
+  <canvas id="game" width="1280" height="800"></canvas>
   <div id="hint">EMBER BEACON — mouse aims, hold click or SPACE to fire. Keep the light alive.</div>
 </div>
 <script src="src/config.js"></script>
@@ -50,6 +51,7 @@
 <script src="src/enemies.js"></script>
 <script src="src/beam.js"></script>
 <script src="src/particles.js"></script>
+<script src="src/pixel.js"></script>
 <script src="src/render.js"></script>
 <script src="src/main.js"></script>
 </body>
